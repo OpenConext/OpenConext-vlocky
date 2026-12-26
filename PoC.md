@@ -6,16 +6,19 @@ Vlocky explores a successor to [OpenConext-engineblock](https://github.com/OpenC
 
 **The PoC must answer one question:** is a static, typed pipeline in plain Java simple enough to understand, and strong enough to handle a real login?
 
-To find out, it runs one login: SAML in from a service, OIDC out to an identity provider, with attributes, policy, release and consent in between.
+To find out, we will start by implementing some logins: 
+
+1. SAML AuthnRequest in from EB (acting as SP), and SAML AuthnRequest out to the IdP service and back to EB, while processing the AuthnRequest and AuthnResponse through SAML dedicated module, transferring responsibility to the vlocky-core.
+2. OIDC authorization call in, OIDC out to an OIDC OP, with again the code running through the core module.
 
 ## Architecture
 
-The core is a hub and the modules are spokes. The core is not a proxy. It runs pipelines, and a login through an external identity provider is the first one.
+The core is made up of interfaces and protocol-agnostic implementation. The core is not a proxy. It runs pipelines, and a login through an external identity provider is the first one.
 
 ```
  Service ──SAML──> [SAML boundary] ──┐                  ┌── [Attributes]
                                      ├──> PIPELINE ─────┼── [Policy]
- IdP/OP ──OIDC───> [OIDC boundary] ──┘   (hub, code)    ├── [Release]
+ IdP/OP ──OIDC───> [OIDC boundary] ──┘   (core)    ├── [Release]
                                                         └── [Consent]
  ───────────── Kernel: tracing, metrics, configuration, paused logins ─────────────
 ```
@@ -37,14 +40,14 @@ These prevent event-driven chaos.
 4. A pipeline always ends by returning one outcome to the boundary that started it.
 5. There are no internal events or message queues.
 
-"Generic" means several small, explicit pipelines that share modules, such as an attribute query pipeline later. It does not mean one universal pipeline that can be configured to do anything. That would be a workflow engine.
+"Generic" means several small, explicit pipelines that share modules, such as an attribute query pipeline later. It does not mean one universal pipeline that can be configured to do anything. That would be a workflow engine which we want to avoid.
 
 ## The pipeline
 
 A sketch, to show the level of complexity we aim for:
 
 ```java
-Outcome start(LoginRequest request) {
+Outcome start(AuthenticationRequest request) {
     Service service = services.find(request.serviceId());
     return pause(new AwaitingAuthentication(service), new Authenticate(service.identityProvider()));
 }
@@ -62,6 +65,8 @@ Outcome resume(AwaitingAuthentication paused, AuthenticatedUser user) {
 
 Outcome resume(AwaitingConsent paused, ConsentAnswer answer) { ... }
 ```
+
+Note that `Outcome` will have to be defined by static-typed Java immutable records.
 
 - **The order is code**, and the types enforce it. Consent needs `ReleasedAttributes`, which only the release module can produce, so asking consent too early does not compile.
 - **A pause is a small record** holding only what the next part needs. Each pause has one `resume` method. No workflow engine is needed.
@@ -97,7 +102,7 @@ If a cookie is missing, the user may lose convenience, but the login still works
 
 ### Security without a required cookie
 
-The requirement says the front channel must always be backed by a back channel. That helps, but does not cover everything:
+The front channel must always be backed by a back channel. That helps, but does not cover everything:
 
 - **OIDC to the IdP:** the code is exchanged over the back channel, with PKCE and `nonce`.
 - **SAML to the service:** the common POST binding has no back channel. The Artifact binding does, but the service must support it.
@@ -145,13 +150,13 @@ In order of preference: a call without user interaction, a page in the core itse
 
 - In the PoC, only the service and the IdP use redirects. Consent is a page in the core.
 - Embedding external pages has a cost: browsers block third-party cookies in frames, and the external page must allow being embedded.
-- Pages are built in **React**, served by the core on the same origin through a small JSON API. Access, Invite and Manage also use React. Fatal errors are plain server-rendered pages. Consent then requires JavaScript, while EngineBlock has `noscript` handling.
+- Pages can be built in **React**, served by the core on the same origin through a small JSON API. Access, Invite and Manage also use React. Fatal errors are plain server-rendered pages. Consent then requires JavaScript, while EngineBlock has `noscript` handling.
 
 ## SAML phase-out
 
 - Vlocky supports SAML only towards services, for the coming 5 to 10 years. SAML is never used between our own components.
-- Towards identity providers, Vlocky supports only OIDC.
-- *Consequence:* Vlocky cannot reach an institution that still offers only SAML. During the transition, EngineBlock with [oidcng](https://github.com/OpenConext/OpenConext-oidcng) can act as the OIDC provider for those institutions. The PoC can test this route.
+ 
+The PoC can test this route. After an evaluation of the PoC the next steps will be decided.
 
 ## Libraries
 
@@ -161,7 +166,7 @@ In order of preference: a call without user interaction, a page in the core itse
 | SAML towards services | [openconext-saml-java](https://github.com/OpenConext/openconext-saml-java) on OpenSAML 5 | No assertion encryption yet. OpenSAML 5 comes from the Shibboleth repository, not Maven Central. |
 | OIDC | Nimbus `oauth2-oidc-sdk` | Already used in oidcng. Spring Security's OAuth2 login assumes a logged-in user in the application, which does not fit. |
 | Tracing and metrics | Micrometer with OpenTelemetry | The kernel measures every module call |
-| Storage | MariaDB with Flyway | In-memory variant for development |
+| Storage | MariaDB with Flyway | Docker test container for local development |
 | Architecture rules | Maven modules and ArchUnit | Breaking a rule breaks the build |
 
 Spring stays at the edges. The domain, the pipeline and fat modules are plain Java, so unit tests need no Spring.
@@ -216,11 +221,11 @@ A module developer needs only `vlocky-domain`, the kernel and their own module. 
 
 **Advice:** keep it out of the PoC. First measure how quickly someone can build a Java module using only the port and its contract test. If that is fast enough, most of the reason for issue 7 disappears.
 
-If there is still a need, start with HTTP behind one specific port: typed input with only the necessary data, a validated result, a strict timeout and no access to the rest of the login. The architecture already allows this, so waiting costs nothing. Consider GraalPy only if the network call proves to be a real problem.
+If there is still a need, start with HTTP behind one specific port: typed input with only the necessary data, a validated result, a strict timeout and no access to the rest of the login. The architecture already allows this, so waiting costs nothing. Consider GraalPy only if the network call proves to be a real problem. GraalPy introduces a lot of complexity upfront.
 
 ## Tabletop
 
-A first run of the model on paper. The team should repeat it with the domain experts.
+A first run of the model on paper. The team should repeat it with the domain experts (note: still draft).
 
 | Scenario | What happens | Needs |
 |---|---|---|
@@ -248,19 +253,19 @@ If we need any of these, we are rebuilding a workflow engine or message broker. 
 - Pipelines defined in configuration
 - Modules that subscribe to events
 
-Also stop if one interface keeps growing. A port that needs the whole login state is a sign of a "god" interface.
+Also stop if one interface keeps growing. A port / interface that needs the whole login state is a bad smell.
 
 ## Steps
 
 1. **Tabletop** with the domain experts: go through the scenarios, agree on names, domain types and ports.
 2. **Skeleton**: domain, kernel and pipeline, with fake modules and a fake boundary. All tabletop scenarios become automated tests.
-3. **Real protocols**: SAML from a test service, OIDC to a test provider.
+3. **Real protocols**: SAML and OIDC boundary flows.
 4. **Real modules**: attributes with two concurrent sources, policy, release and consent with its page.
 5. **Evaluate** with the questions below.
 
-**Not in the PoC:** Manage integration, IdP selection, SSO, stepup, Tiqr, OIDC towards services, logout, migration.
+**Not in the first PoC:** Manage integration, IdP selection, SSO, stepup, Tiqr, OIDC towards services, logout, migration.
 
-**If it continues:** persistent NameIDs, user IDs and consent must carry over exactly. EngineBlock's custom attribute manipulations are PHP run with `eval` and need rewriting. Its 43 Behat feature files are a ready-made checklist.
+**If it continues:** persistent NameIDs, user IDs and consent must carry over exactly. EngineBlock's custom attribute manipulations are PHP run with `eval` and need rewriting (with for example the [SpEL](https://docs.spring.io/spring-framework/reference/core/expressions.html) framework . Its 43 Behat feature files are a ready-made checklist.
 
 ## Verification
 
@@ -286,4 +291,3 @@ Also stop if one interface keeps growing. A port that needs the whole login stat
 | Missing binding cookie: confirm, refuse or ignore? | Ask the user to confirm |
 | Attribute catalogue in code, so a new attribute needs a release? | Yes for the PoC, then evaluate |
 | Python or TypeScript modules (issue 7)? | Not in the PoC |
-| SAML-only institutions during the transition? | Through EngineBlock and oidcng |
