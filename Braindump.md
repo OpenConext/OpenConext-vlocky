@@ -14,7 +14,7 @@ __init__(config)
     path = config.entrypath
     core.router.register(path, start)
 
-start(state, query)
+start(context, query)
     context = parse(query)
     claims = {}
     core.pipeline.next(context, claims)
@@ -36,7 +36,7 @@ process(context, claims)
     claims.hello = world
     core.pipeline.next(context, claims)
 
-info(state, query)
+info(context, query)
     return "Hello World plugin"
 ```
 
