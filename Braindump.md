@@ -102,21 +102,33 @@ process(context, claims)
 
 ## config.yaml
 ```
+# Boundaries order is not significant
 boundaries:
   BoundaryPost: config/boundaries/post.yaml
   BoundaryNonce: config/boundaries/nonce.yaml
 
+# Plugins order is significant
 plugins:
   - HelloWorld: config/plugins/hello_world.yaml
   - Eval: config/plugins/eval.yaml
-  - Consent: config/plugins/consent.yaml
+  - Consent: config/plugins/consent.yaml       
 ```
 
 ## post.yaml
-`entrypath: /boundary_a`
+```
+entrypath: /boundary_a
+attributes:
+    uid: [user_id, uid]
+    email: [mail]
+```
 
 ## nonce.yaml
-`entrypath: /boundary_b`
+```
+entrypath: /boundary_b
+attributes:
+    uid: [id]
+    email: [emails]
+```
 
 ## eval.yaml
 `script: /scripts/attributes.js`
