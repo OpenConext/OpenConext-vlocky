@@ -4,14 +4,14 @@
 ## Side view
 <img width="1028" height="398" alt="image" src="https://github.com/user-attachments/assets/373787f8-d8bd-4b2c-b33d-f6a2ed7366d7" />
 
-## Boundary module
+## Boundary module Post
 pseudo code
 
 ```
 import core
 
 __init__(config)
-    path = config.entrypath
+    path = config.start_path
     core.router.register(path, start)
 
 start(context, query)
@@ -19,10 +19,39 @@ start(context, query)
     claims = {}
     core.pipeline.next(context, claims)
 
+# Boundary pipeline exit with Post
 finish(context, claims)
     post_url(context.location, claims)
 ```
 
+## Boundary module Nonce
+pseudo code
+
+```
+import core
+
+__init__(config)
+    path = config.start_path
+    core.router.register(path, start)
+    inspect = config.inspect_path
+    core.router.register(inspect, inspect)
+
+start(context, query)
+    context = parse(query)
+    claims = {}
+    core.pipeline.next(context, claims)
+
+# Boundary pipeline exit using Nonce
+finish(context, claims)
+    nonce = core.nonces.create(claims)
+    get_url(context.location?nonce=nonce)
+
+inspect(context, query)
+    context = parse(query)
+    nonce = context.nonce
+    claims = core.nonces.get(nonce)
+    return claims
+```
 
 ## Plugin Hello World
 Pseudo code
@@ -30,7 +59,8 @@ Pseudo code
 import core
 
 __init__(config)
-    core.router.register('/info', info)
+    info_endpoint = config.endpoint
+    core.router.register(info_endpoint, info)
 
 process(context, claims)
     claims.hello = world
@@ -38,6 +68,23 @@ process(context, claims)
 
 info(context, query)
     return "Hello World plugin"
+```
+
+## Plugin Inspect Core
+pseudo code
+```
+import core
+
+__init__(config)
+    health_endpoint = config.endpoint
+    core.router.register(health_endpoint, health)
+
+process(context, claims)
+    core.pipeline.next(context, claims)
+
+health(context, query)
+    msg = core.internals.health
+    return f"health: {msg}"
 ```
 
 ## Plugin Eval
