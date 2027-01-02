@@ -5,6 +5,8 @@
 <img width="1028" height="398" alt="image" src="https://github.com/user-attachments/assets/373787f8-d8bd-4b2c-b33d-f6a2ed7366d7" />
 
 ## Boundary module Post
+All `process()` return a response.
+
 pseudo code
 
 ```
@@ -17,10 +19,10 @@ __init__(config)
 start(context, query)
     context = parse(query)
     claims = {}
-    core.pipeline.next(context, claims)
+    return core.pipeline.next(context, claims)
 
 # Boundary pipeline exit with Post
-finish(context, claims)
+process(context, claims)
     post_url(context.location, claims)
 ```
 
@@ -39,10 +41,10 @@ __init__(config)
 start(context, query)
     context = parse(query)
     claims = {}
-    core.pipeline.next(context, claims)
+    return core.pipeline.next(context, claims)
 
-# Boundary pipeline exit using Nonce
-finish(context, claims)
+# Boundary pipeline exit using nonce + inspect
+process(context, claims)
     nonce = core.nonces.create(claims)
     get_url(context.location?nonce=nonce)
 
@@ -51,6 +53,22 @@ inspect(context, query)
     nonce = context.nonce
     claims = core.nonces.get(nonce)
     return claims
+```
+
+## Helper Inspect Core
+Helper modules don't expose `process`. They are only initialised so they can register endpoints.
+
+pseudo code. 
+```
+import core
+
+__init__(config)
+    health_endpoint = config.endpoint
+    core.router.register(health_endpoint, health)
+
+health(context, query)
+    msg = core.internals.health
+    return f"health: {msg}"
 ```
 
 ## Plugin Hello World
@@ -64,27 +82,10 @@ __init__(config)
 
 process(context, claims)
     claims.hello = world
-    core.pipeline.next(context, claims)
+    return core.pipeline.next(context, claims)
 
 info(context, query)
     return "Hello World plugin"
-```
-
-## Plugin Inspect Core
-pseudo code
-```
-import core
-
-__init__(config)
-    health_endpoint = config.endpoint
-    core.router.register(health_endpoint, health)
-
-process(context, claims)
-    core.pipeline.next(context, claims)
-
-health(context, query)
-    msg = core.internals.health
-    return f"health: {msg}"
 ```
 
 ## Plugin Eval
@@ -97,7 +98,7 @@ __init__(config)
     
 process(context, claims)
     claims = eval(script, context, claims)
-    core.pipeline.next(context, claims)
+    return core.pipeline.next(context, claims)
 ```
 
 ## config.yaml
@@ -106,6 +107,10 @@ process(context, claims)
 boundaries:
   BoundaryPost: config/boundaries/post.yaml
   BoundaryNonce: config/boundaries/nonce.yaml
+
+# Helpers order is not significant
+helpers:
+  Inspect: config/helpers/inspect.yaml
 
 # Plugins order is significant
 plugins:
